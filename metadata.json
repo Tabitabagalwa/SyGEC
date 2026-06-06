@@ -1,0 +1,6 @@
+{
+  "name": "SyGEC",
+  "description": "SyGEC - System of Civil Registry Management. A modern, resilient government platform managing birth registrations, marriage registrations, death registrations, citizen tracking, citizenship requests, and single status certificates with integrated Gemini AI verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

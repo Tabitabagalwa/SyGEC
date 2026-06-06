@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Modern Secure Helper Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Admin lookup helper
+    function isAdmin() {
+      return isSignedIn() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Administrator';
+    }
+
+    // Validation Blueprint for creating and updating users
+    function isValidUser(data) {
+      return data.uid is string &&
+             data.uid.size() <= 128 &&
+             data.fullName is string &&
+             data.fullName.size() <= 128 &&
+             data.email is string &&
+             data.email.size() <= 128 &&
+             data.role in ['Administrator', 'Senior Registrar', 'Clerical Officer', 'Civil Officer', 'Citizenship Officer', 'Viewer'];
+    }
+
+    // Users Collection rules
+    match /users/{userId} {
+      allow read: if isSignedIn();
+
+      // Creation safety: a user can register themselves ONLY with the "Viewer" role,
+      // or an existing Admin can provision any role using custom admin privileges.
+      allow create: if isSignedIn() && isValidUser(request.resource.data) && (
+        (request.auth.uid == userId && request.resource.data.role == 'Viewer') ||
+        isAdmin()
+      );
+
+      // Update safety: a user can update their own profile information but cannot change their role,
+      // or an existing Admin can modify any profile including roles.
+      allow update: if isSignedIn() && isValidUser(request.resource.data) && (
+        (request.auth.uid == userId && request.resource.data.role == resource.data.role) ||
+        isAdmin()
+      );
+
+      allow delete: if isAdmin();
+    }
+  }
+}
