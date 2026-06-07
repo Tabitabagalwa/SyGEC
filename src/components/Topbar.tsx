@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from "react";
-import { Shield, Clock, ShieldCheck, UserCheck, RefreshCw, Globe2 } from "lucide-react";
+import { Shield, Clock, ShieldCheck, UserCheck, RefreshCw, Globe2, Menu } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Language, translations } from "../lib/translation";
 
@@ -16,6 +16,7 @@ interface TopbarProps {
   onSignOut?: () => void;
   lang: Language;
   onLangChange: (lang: Language) => void;
+  onMenuToggle?: () => void;
 }
 
 export default function Topbar({
@@ -26,6 +27,7 @@ export default function Topbar({
   onSignOut,
   lang,
   onLangChange,
+  onMenuToggle,
 }: TopbarProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState("");
@@ -85,10 +87,19 @@ export default function Topbar({
   return (
     <header
       id="top-navbar"
-      className="bg-[#0B0D15]/85 border-b border-[#1F293D]/30 backdrop-blur-md px-8 h-16 flex items-center justify-between sticky top-0 z-30 shadow-md select-none"
+      className="bg-[#0B0D15]/85 border-b border-[#1F293D]/30 backdrop-blur-md px-4 md:px-8 h-16 flex items-center justify-between sticky top-0 z-30 shadow-md select-none"
     >
-      {/* Information Header */}
+      {/* Information Header & Burger Menu */}
       <div className="flex items-center gap-2">
+        <button
+          id="mobile-menu-burger-btn"
+          onClick={onMenuToggle}
+          className="md:hidden p-2 text-slate-300 hover:text-white hover:bg-slate-850 rounded-lg mr-1 transition-colors cursor-pointer"
+          title="Toggle Navigation Menu"
+        >
+          <Menu className="w-5 h-5 text-orange-500" />
+        </button>
+
         <ShieldCheck className="w-5 h-5 text-orange-500 hidden md:block" />
         <span className="font-sans font-semibold text-[11px] text-slate-400 hidden md:block tracking-wide">
           {lang === "fr" ? "CODE DEPT :" : "DEPT CODES :"}
@@ -103,13 +114,13 @@ export default function Topbar({
       </div>
 
       {/* Right Side Widgets */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 md:gap-4">
         
         {/* Language Selection Toggle */}
         <div className="flex bg-[#11131E] rounded-lg p-0.5 border border-slate-800/80">
           <button
             onClick={() => onLangChange("fr")}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-all uppercase cursor-pointer ${
+            className={`px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] font-bold rounded-md transition-all uppercase cursor-pointer ${
               lang === "fr" ? "bg-orange-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"
             }`}
           >
@@ -117,7 +128,7 @@ export default function Topbar({
           </button>
           <button
             onClick={() => onLangChange("en")}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-all uppercase cursor-pointer ${
+            className={`px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] font-bold rounded-md transition-all uppercase cursor-pointer ${
               lang === "en" ? "bg-orange-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200"
             }`}
           >
@@ -128,7 +139,7 @@ export default function Topbar({
         {/* Real-time Dynamic Clock */}
         <div
           id="session-countdown-widget"
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800/80 bg-[#11131E] text-xs font-mono text-slate-300"
+          className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800/80 bg-[#11131E] text-xs font-mono text-slate-300"
           title="Horloge officielle"
         >
           <Clock className="w-3.5 h-3.5 text-orange-500" />
@@ -222,7 +233,7 @@ export default function Topbar({
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-950/20 rounded-b-lg transition-colors cursor-pointer flex items-center justify-between"
                       >
-                        <span>{lang === "fr" ? "Verrouiller le portail" : "Lock Portal / Sign Out"}</span>
+                        <span>{lang === "fr" ? "Se déconnecter" : "Sign Out / Logout"}</span>
                         <Shield className="w-3 h-3 text-rose-500" />
                       </button>
                     </div>

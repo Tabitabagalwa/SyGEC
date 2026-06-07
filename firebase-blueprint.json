@@ -10,7 +10,8 @@
         "email": { "type": "string", "description": "Official secure email address" },
         "phoneNumber": { "type": "string", "description": "System secure mobile authorization contact record" },
         "role": { "type": "string", "enum": ["Administrator", "Senior Registrar", "Clerical Officer", "Civil Officer", "Citizenship Officer", "Viewer"], "description": "Assigned platform operator role" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Creation secure database time" }
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation secure database time" },
+        "preAuthorized": { "type": "boolean", "description": "Whether the user is pre-authorized by an administrator" }
       },
       "required": ["uid", "fullName", "email", "role"]
     }

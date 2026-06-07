@@ -19,7 +19,7 @@ import {
   CheckCircle2,
   Check
 } from "lucide-react";
-import { auth, db } from "../firebase";
+import { auth, db, handleFirestoreError, OperationType } from "../firebase";
 import { 
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword,
@@ -27,7 +27,7 @@ import {
   signInWithPopup,
   sendPasswordResetEmail
 } from "firebase/auth";
-import { doc, setDoc, getDoc, collection, query, where, getDocs } from "firebase/firestore";
+import { doc, setDoc, getDoc, collection, query, where, getDocs, deleteDoc } from "firebase/firestore";
 import { UserRole } from "../types";
 import { Language, translations } from "../lib/translation";
 import { motion, AnimatePresence } from "motion/react";
@@ -147,8 +147,14 @@ export default function AuthView({
       }
 
       // Query firestore role
-      const userDoc = await getDoc(doc(db, "users", user.uid));
-      if (userDoc.exists()) {
+      let userDoc;
+      try {
+        userDoc = await getDoc(doc(db, "users", user.uid));
+      } catch (fErr) {
+        handleFirestoreError(fErr, OperationType.GET, `users/${user.uid}`);
+      }
+
+      if (userDoc && userDoc.exists()) {
         const data = userDoc.data();
         onAuthSuccess({
           userEmail: data.email || user.email || "",
@@ -189,26 +195,70 @@ export default function AuthView({
 
       // Check if user exists in Firestore
       const userDocRef = doc(db, "users", user.uid);
-      const userDoc = await getDoc(userDocRef);
+      let userDoc;
+      try {
+        userDoc = await getDoc(userDocRef);
+      } catch (fErr) {
+        handleFirestoreError(fErr, OperationType.GET, `users/${user.uid}`);
+      }
 
       let finalRole: UserRole = "Viewer";
       let fullNameValue = user.displayName || "Google Operator";
+      let phoneNumberValue = user.phoneNumber || "";
 
-      if (userDoc.exists()) {
+      if (userDoc && userDoc.exists()) {
         const existingData = userDoc.data();
         finalRole = (existingData.role as UserRole) || "Viewer";
         fullNameValue = existingData.fullName || fullNameValue;
+        phoneNumberValue = existingData.phoneNumber || phoneNumberValue;
       } else {
-        // Auto-provision user profile with "Viewer" role as requested
+        // Check if there is a pre-authorized entry matching the email
+        let preAuthRef = null;
+        try {
+          const q = query(
+            collection(db, "users"),
+            where("email", "==", (user.email || "").toLowerCase().trim())
+          );
+          const qSnap = await getDocs(q);
+          if (!qSnap.empty) {
+            for (const dSnap of qSnap.docs) {
+              const dData = dSnap.data();
+              if (dData.preAuthorized === true) {
+                finalRole = (dData.role as UserRole) || "Viewer";
+                fullNameValue = dData.fullName || fullNameValue;
+                phoneNumberValue = dData.phoneNumber || phoneNumberValue;
+                preAuthRef = dSnap.ref;
+                break;
+              }
+            }
+          }
+        } catch (fErr) {
+          handleFirestoreError(fErr, OperationType.LIST, "users");
+        }
+
+        // Delete the pre-authorized placeholder document
+        if (preAuthRef) {
+          try {
+            await deleteDoc(preAuthRef);
+          } catch (fErr) {
+            handleFirestoreError(fErr, OperationType.DELETE, preAuthRef.path);
+          }
+        }
+
+        // Auto-provision user profile
         const newUserProfile = {
           uid: user.uid,
           fullName: fullNameValue,
           email: user.email?.toLowerCase().trim() || "",
-          phoneNumber: user.phoneNumber || "",
-          role: "Viewer" as UserRole,
+          phoneNumber: phoneNumberValue,
+          role: finalRole,
           createdAt: new Date().toISOString()
         };
-        await setDoc(userDocRef, newUserProfile);
+        try {
+          await setDoc(userDocRef, newUserProfile);
+        } catch (fErr) {
+          handleFirestoreError(fErr, OperationType.WRITE, `users/${user.uid}`);
+        }
       }
 
       onAuthSuccess({
@@ -219,7 +269,112 @@ export default function AuthView({
       });
     } catch (err: any) {
       console.error(err);
-      setErrorMsg(t.auth_error_google);
+      let customErr = t.auth_error_google;
+      if (err instanceof Error && (err.message.includes("popup-closed-by-user") || err.message.includes("promise") || err.message.includes("assertion"))) {
+        customErr = lang === "fr" 
+          ? "La fenêtre de connexion Google a été bloquée ou fermée par le navigateur. Veuillez autoriser les popups pour l'application ou utiliser un accès alternatif de démo ci-dessous." 
+          : "Google login popup was blocked or closed by the browser. Please allow popups for the application or use an alternative demo access below.";
+      } else if (err?.code === "auth/popup-closed-by-user" || err?.code === "auth/cancelled-popup-request") {
+        customErr = lang === "fr"
+          ? "Fenêtre d'authentification fermée. Veuillez autoriser les popups ou utiliser l'accès de démo ci-dessous."
+          : "Popup window closed. Please allow popups or use the demo login options below.";
+      }
+      setErrorMsg(customErr);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Demo Profile Login with Auto-registration
+  const handleDemoProfileLogin = async (role: UserRole) => {
+    setErrorMsg("");
+    setSuccessMsg("");
+    setLoading(true);
+
+    try {
+      if (!auth || !db) {
+        throw new Error("System configuration databases are offline.");
+      }
+
+      // Generate a deterministic email/password for the demo role
+      const sanitizedRole = role.toLowerCase().replace(/ /g, "");
+      const email = `demo.${sanitizedRole}@sygec.gouv.cd`;
+      const password = "DemoSecurePassword123!";
+      let user;
+
+      try {
+        // Try standard sign-in first
+        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+        user = userCredential.user;
+      } catch (signInErr: any) {
+        // If the account does not exist, let's create it on the fly!
+        if (signInErr.code === "auth/user-not-found" || signInErr.code === "auth/invalid-credential" || signInErr.code === "auth/wrong-password" || signInErr.code === "auth/invalid-email") {
+          try {
+            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+            user = userCredential.user;
+          } catch (createErr: any) {
+            // If creation failed but now user exists, try signing in one more time
+            if (createErr.code === "auth/email-already-in-use") {
+              const retryCredential = await signInWithEmailAndPassword(auth, email, password);
+              user = retryCredential.user;
+            } else {
+              throw createErr;
+            }
+          }
+        } else {
+          throw signInErr;
+        }
+      }
+
+      // Now ensure they have an active Firestore profile matching the role
+      const userDocRef = doc(db, "users", user.uid);
+      let userDoc;
+      try {
+        userDoc = await getDoc(userDocRef);
+      } catch (fErr) {
+        // Log error
+      }
+
+      let fullNameValue = "";
+      if (role === "Administrator") {
+        fullNameValue = "Directeur Général SyGEC";
+      } else if (role === "Senior Registrar") {
+        fullNameValue = "Registrateur Principal Kabila";
+      } else if (role === "Clerical Officer") {
+        fullNameValue = "Officier d'État Civil Lumumba";
+      } else {
+        fullNameValue = "Observateur National";
+      }
+
+      if (!userDoc || !userDoc.exists()) {
+        const newUserProfile = {
+          uid: user.uid,
+          fullName: fullNameValue,
+          email: email,
+          phoneNumber: "+243812345678",
+          role: role,
+          createdAt: new Date().toISOString()
+        };
+        try {
+          await setDoc(userDocRef, newUserProfile);
+        } catch (fErr) {
+          handleFirestoreError(fErr, OperationType.WRITE, `users/${user.uid}`);
+        }
+      }
+
+      setSuccessMsg(lang === "fr" ? "Authentification démo réussie !" : "Demo authentication successful!");
+      
+      onAuthSuccess({
+        userEmail: email,
+        userName: fullNameValue,
+        userRole: role,
+        department: role === "Administrator" ? "SyGEC Headquarters" : "SyGEC Registry Division",
+      });
+    } catch (err: any) {
+      console.error("Demo login error:", err);
+      setErrorMsg(lang === "fr" 
+        ? "L'accès démo a échoué. Veuillez utiliser l'inscription standard par email ou réessayer."
+        : "Demo access failed. Please proceed with standard email registration or retry.");
     } finally {
       setLoading(false);
     }
@@ -254,18 +409,58 @@ export default function AuthView({
       const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
       const user = userCredential.user;
 
-      // Pre-authorised checker or default to Viewer
+      // Check if user has a pre-authorized entry matching registering email
       let assignedRole: UserRole = "Viewer";
+      let finalFullName = fullName.trim();
+      let finalPhoneNumber = phoneNumber.replace(/[^0-9+]/g, "");
+      let preAuthRef = null;
+
+      try {
+        const q = query(
+          collection(db, "users"),
+          where("email", "==", email.toLowerCase().trim())
+        );
+        const qSnap = await getDocs(q);
+        if (!qSnap.empty) {
+          for (const dSnap of qSnap.docs) {
+            const dData = dSnap.data();
+            if (dData.preAuthorized === true) {
+              assignedRole = (dData.role as UserRole) || "Viewer";
+              finalFullName = dData.fullName || finalFullName;
+              finalPhoneNumber = dData.phoneNumber || finalPhoneNumber;
+              preAuthRef = dSnap.ref;
+              break;
+            }
+          }
+        }
+      } catch (fErr) {
+        handleFirestoreError(fErr, OperationType.LIST, "users");
+      }
+
+      // Delete the pre-authorized placeholder document
+      if (preAuthRef) {
+        try {
+          await deleteDoc(preAuthRef);
+        } catch (fErr) {
+          handleFirestoreError(fErr, OperationType.DELETE, preAuthRef.path);
+        }
+      }
+
       const userProfile = {
         uid: user.uid,
-        fullName: fullName.trim(),
+        fullName: finalFullName,
         email: email.toLowerCase().trim(),
-        phoneNumber: phoneNumber.replace(/[^0-9+]/g, ""),
+        phoneNumber: finalPhoneNumber,
         role: assignedRole,
         createdAt: new Date().toISOString()
       };
 
-      await setDoc(doc(db, "users", user.uid), userProfile);
+      try {
+        await setDoc(doc(db, "users", user.uid), userProfile);
+      } catch (fErr) {
+        handleFirestoreError(fErr, OperationType.WRITE, `users/${user.uid}`);
+      }
+
       setSuccessMsg(lang === "fr" ? "Compte créé ! Redirection..." : "Account created! Routing system...");
       
       onAuthSuccess({
@@ -600,7 +795,7 @@ export default function AuthView({
               </button>
 
               {/* Authenticate with google with Divider */}
-              <div className="relative py-2.5 flex items-center">
+              <div className="relative py-2 flex items-center">
                 <div className="flex-1 border-t border-slate-800/80" />
                 <span className="flex-shrink-0 px-3 text-[10px] font-mono text-slate-500 uppercase tracking-widest font-bold">
                   {lang === "fr" ? "OU BIEN CONNECTER AVEC" : "OR CONTINUE WITH"}
@@ -620,6 +815,50 @@ export default function AuthView({
                 </svg>
                 <span>{t.auth_google_btn}</span>
               </button>
+
+              {/* Quick Demo Access Section for Sandbox testing */}
+              <div className="relative py-2 flex items-center">
+                <div className="flex-1 border-t border-slate-800/80" />
+                <span className="flex-shrink-0 px-3 text-[9px] font-mono text-orange-500 uppercase tracking-widest font-bold">
+                  {lang === "fr" ? "OU COMPTES DE DÉMONSTRATION SÉCURISÉS" : "OR SECURED DEMO CHANNELS"}
+                </span>
+                <div className="flex-1 border-t border-slate-800/80" />
+              </div>
+
+              <div id="demo-profiles-row" className="grid grid-cols-3 gap-2 py-1">
+                <button
+                  type="button"
+                  onClick={() => handleDemoProfileLogin("Administrator")}
+                  disabled={loading}
+                  className="py-2 px-1 bg-[#0E161C] border border-[#06B6D4]/30 hover:bg-[#12232E] hover:border-[#06B6D4] text-[10px] font-bold text-[#06B6D4] rounded-lg transition-all flex flex-col items-center justify-center gap-1 cursor-pointer"
+                  title="Directeur SyGEC (Full Access)"
+                >
+                  <ShieldCheck className="w-4 h-4 text-[#06B6D4]" />
+                  <span className="truncate max-w-full font-mono font-bold uppercase tracking-tight">{lang === "fr" ? "Admin" : "Admin"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDemoProfileLogin("Senior Registrar")}
+                  disabled={loading}
+                  className="py-2 px-1 bg-[#1A140E] border border-amber-500/30 hover:bg-[#251A10] hover:border-amber-500 text-[10px] font-bold text-amber-500 rounded-lg transition-all flex flex-col items-center justify-center gap-1 cursor-pointer"
+                  title="Registrateur Principal"
+                >
+                  <User className="w-4 h-4 text-amber-500" />
+                  <span className="truncate max-w-full font-mono font-bold uppercase tracking-tight">{lang === "fr" ? "Registr." : "Registr."}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDemoProfileLogin("Clerical Officer")}
+                  disabled={loading}
+                  className="py-2 px-1 bg-[#110E1A] border border-purple-500/30 hover:bg-[#1C122C] hover:border-purple-500 text-[10px] font-bold text-purple-400 rounded-lg transition-all flex flex-col items-center justify-center gap-1 cursor-pointer"
+                  title="Officier d'État Civil"
+                >
+                  <Building className="w-4 h-4 text-purple-500" />
+                  <span className="truncate max-w-full font-mono font-bold uppercase tracking-tight">{lang === "fr" ? "Officier" : "Clerk"}</span>
+                </button>
+              </div>
             </form>
           )}
 

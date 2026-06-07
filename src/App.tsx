@@ -20,7 +20,7 @@ import AIConsoleView from "./components/AIConsoleView";
 import AdministrationView from "./components/AdministrationView";
 import AuthView from "./components/AuthView";
 
-import { auth, db } from "./firebase";
+import { auth, db, handleFirestoreError, OperationType } from "./firebase";
 import { signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 
@@ -38,6 +38,7 @@ import {
 
 export default function App() {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentTab, setCurrentTab] = useState("dashboard");
   const [lang, setLang] = useState<Language>(() => {
     return (localStorage.getItem("sygec_lang") as Language) || "fr";
@@ -80,8 +81,13 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       try {
         if (firebaseUser) {
-          const userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
-          if (userDoc.exists()) {
+          let userDoc;
+          try {
+            userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
+          } catch (fErr) {
+            handleFirestoreError(fErr, OperationType.GET, `users/${firebaseUser.uid}`);
+          }
+          if (userDoc && userDoc.exists()) {
             const data = userDoc.data();
             setSession({
               userEmail: data.email,
@@ -353,6 +359,9 @@ export default function App() {
             citizenshipCount={citizenshipRequests.length}
             pendingCounts={pendingCounts}
             lang={lang}
+            births={births}
+            deaths={deaths}
+            marriages={marriages}
           />
         );
       case "citizens":
@@ -506,6 +515,14 @@ export default function App() {
         setCollapsed={setCollapsed}
         pendingCounts={pendingCounts}
         lang={lang}
+        mobileMenuOpen={mobileMenuOpen}
+        setMobileMenuOpen={setMobileMenuOpen}
+        onSignOut={async () => {
+          setIsAuthenticated(false);
+          if (auth) {
+            await signOut(auth);
+          }
+        }}
       />
 
       {/* Main Core Layout Panels: Topbar & Inner Content scroll viewport */}
@@ -518,6 +535,7 @@ export default function App() {
           department={session.department}
           lang={lang}
           onLangChange={handleLangChange}
+          onMenuToggle={() => setMobileMenuOpen(!mobileMenuOpen)}
           onSignOut={async () => {
             setIsAuthenticated(false);
             if (auth) {

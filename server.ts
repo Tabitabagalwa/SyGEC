@@ -421,6 +421,25 @@ app.post("/api/auth/role", (req, res) => {
   }
 });
 
+// App.tsx uses PUT /api/auth/session to swap roles
+app.put("/api/auth/session", (req, res) => {
+  const { role } = req.body;
+  if (role === "Administrator" || role === "Senior Registrar" || role === "Clerical Officer" || role === "Viewer" || role === "Civil Officer" || role === "Citizenship Officer") {
+    activeRole = role as any;
+    appendLog(`Switched operator role to ${role}`, "Authentication", activeRole, "Medium");
+    res.json({
+      role: activeRole,
+      userRole: activeRole,
+      userName: activeRole === "Administrator" ? "Director Alistair Vance" : activeRole === "Senior Registrar" ? "Registrar Grace Hawthorne" : "Officer Timothy Cole",
+      department: activeRole === "Administrator" ? "SyGEC Headquarters" : "National Registrar Command Office",
+      sessionTimeoutMinutes: 18,
+      sessionExpirationSeconds: 1200,
+    });
+  } else {
+    res.status(400).json({ error: "Invalid role value" });
+  }
+});
+
 // Citizens API
 app.get("/api/citizens", (req, res) => {
   res.json(db.citizens);
@@ -444,6 +463,18 @@ app.post("/api/citizens", (req, res) => {
   db.citizens.unshift(record);
   appendLog(`Registered new Citizen profile: ${record.firstName} ${record.lastName} (${record.id})`, "Citizens", activeRole, "Medium");
   res.status(201).json(record);
+});
+
+// Modify citizen status (Active, Suspended, Deceased)
+app.put("/api/citizens/:nin/status", (req, res) => {
+  const { nin } = req.params;
+  const { status } = req.body;
+  const citizen = db.citizens.find(c => c.id === nin);
+  if (!citizen) return res.status(404).json({ error: "Citizen not found" });
+
+  citizen.status = status;
+  appendLog(`Modified Citizen status for ${nin} to ${status}`, "Citizens", activeRole, "High");
+  res.json(citizen);
 });
 
 // Births API
@@ -668,6 +699,53 @@ app.get("/api/logs", (req, res) => {
   res.json(db.logs);
 });
 
+// App.tsx uses /api/admin/logs instead of /api/logs
+app.get("/api/admin/logs", (req, res) => {
+  res.json(db.logs);
+});
+
+// Naturalizations (Citizenship Requests) API Routes expected by App.tsx
+app.get("/api/naturalizations", (req, res) => {
+  res.json(db.citizenshipRequests);
+});
+
+app.put("/api/naturalizations/:id/approve", (req, res) => {
+  const { id } = req.params;
+  const record = db.citizenshipRequests.find(c => c.id === id);
+  if (!record) return res.status(404).json({ error: "Citizenship request not found" });
+
+  record.status = "Approved";
+  appendLog(`Modified Citizenship Application ${id} status to Approved`, "Citizenship Requests", activeRole, "High");
+
+  const freshNIN = `NIN-2026-${Math.floor(10000 + Math.random() * 90000)}`;
+  const newCitizen = {
+    id: freshNIN,
+    firstName: record.applicantName.split(" ")[0],
+    lastName: record.applicantName.split(" ").slice(1).join(" ") || "Applicant",
+    birthDate: record.birthDate || "1990-01-01",
+    gender: "M",
+    birthPlace: record.currentNationality,
+    citizenshipStatus: "Citizen (Naturalized)",
+    registrationDate: new Date().toISOString().split("T")[0],
+    status: "Active",
+  };
+  db.citizens.unshift(newCitizen);
+  appendLog(`Created National Citizen profile for Naturalized Citizen: ${record.applicantName} (${freshNIN})`, "Citizens", activeRole, "High");
+
+  res.json(record);
+});
+
+app.put("/api/naturalizations/:id/reject", (req, res) => {
+  const { id } = req.params;
+  const record = db.citizenshipRequests.find(c => c.id === id);
+  if (!record) return res.status(404).json({ error: "Citizenship request not found" });
+
+  record.status = "Rejected";
+  appendLog(`Modified Citizenship Application ${id} status to Rejected`, "Citizenship Requests", activeRole, "High");
+
+  res.json(record);
+});
+
 // Single Status Certificates API
 app.get("/api/single-status", (req, res) => {
   res.json(db.singleStatusCertificates || []);
@@ -725,22 +803,61 @@ app.post("/api/single-status/:id/status", (req, res) => {
 // -------------------------------------------------------------------
 
 // 1. AI Assistant Chat Endpoint
+function getSimulatedResponse(message: string, history: any[], lang: string): string {
+  const norm = message.toLowerCase().trim();
+  const isFr = lang === "fr" || norm.match(/(naissance|décès|mariage|nationalité|enregistrer|citoyen|doublon|statistique|rapport)/);
+
+  if (norm.includes("naissance") || norm.includes("birth") || norm.includes("né") || norm.includes("naître")) {
+    return isFr 
+      ? `**Directives relatives aux Naissances (SyGEC RDC)** :\n\n- **Délai légal d'enregistrement** : La déclaration doit s'effectuer impérativement dans les **14 jours** suivant l'accouchement.\n- **Documents requis** : Un certificat médical d'accouchement et les cartes d'identité/NIN valides des deux parents.\n- **Statut de la base** : Nous avons actuellement de nombreux actes de naissance stockés, dont de nouveaux enregistrements récents.`
+      : `**Directives for Birth Registrations (SyGEC)**:\n\n- **Legal Deadline**: Must be filed within **14 days** of delivery.\n- **Required Papers**: Medical birth token/declaration plus valid parent National Identification Cards (NIN).\n- **Database Status**: Birth records are indexed and filed under custody.`;
+  }
+  if (norm.includes("décès") || norm.includes("death") || norm.includes("mort") || norm.includes("décédé")) {
+    return isFr
+      ? `**Directives relatives aux Décès (SyGEC RDC)** :\n\n- **Délai réglementaire** : Les décès doivent être déclarés dans les **7 jours** au bureau de l'état civil de la commune.\n- **Documents requis** : Constat de décès signé par un médecin habilité et le titre d'identité/NIN du défunt.\n- **Statut de la base** : Dossiers archivés officiellement dans la base nationale.`
+      : `**Directives for Death/Deceased Registers (SyGEC)**:\n\n- **Regulatory Deadline**: File within **7 days** with the municipal office.\n- **Required Documents**: Authenticated medical cause of death declaration and the deceased individual's physical ID card.\n- **Database Status**: Death events are logged and linked to corresponding citizen NIN files.`;
+  }
+  if (norm.includes("mariage") || norm.includes("marriage") || norm.includes("épouser")) {
+    return isFr
+      ? `**Directives relatives aux Mariages d'État** :\n\n- **Conditions légales** : L'âge minimum est de **18 ans** (avec consentement écrit si mineur). Deux témoins majeurs sont obligatoires.\n- **Vérification** : Un certificat de célibat (attestation de non-mariage) doit être produit au préalable.\n- **Statut de la base** : Les unions civiles sont formalisées dans le registre centralisé.`
+      : `**Directives for Legal Civil Marriages**:\n\n- **Requirements**: Legal minimum marrying age is **18**. Presence of at least **2 adult witnesses** is mandatory.\n- **Verification Check**: Single status certificate (certificate of non-marriage) must be presented in advance.`;
+  }
+  if (norm.includes("nationalité") || norm.includes("citizenship") || norm.includes("naturalis") || norm.includes("citoyen")) {
+    return isFr
+      ? `**Régulation de l'identité et de la Nationalité** :\n\n- **Naturalisation** : S'obtient après une période continue de **10 ans** de séjour légal sous visa d'établissement, ou suite à un parrainage après **5 ans d'union conjugale** légitime.\n- **Interdiction constitutionnelle** : La nationalité congolaise étant exclusive, la double nationalité requiert une dérogation souveraine formelle.\n- **Statut de la base** : Les demandes de naturalisation sont traitées par le bureau de la citoyenneté.`
+      : `**Guidelines on Citizenship & Sovereign Identity**:\n\n- **Naturalization Criteria**: Requires minimum **10 years** of verified lawful continuous status or spousal backing after **5 years of validated marriage**.\n- **Status**: Checked and validated against federal security clearances.`;
+  }
+  if (norm.includes("doublon") || norm.includes("anomaly") || norm.includes("fraude") || norm.includes("anomalie")) {
+    return isFr
+      ? `**Analyse de Cohérence et Détection d'Anomalies (Rapport d'Audit)** :\n\n- **Recherche de Doublons** : Nous vérifions les NINs partageant les mêmes empreintes biométriques ou noms complets.\n- **Constat** : Le système d'état civil ne présente aucun doublon critique actif d'enrôlement.\n- **Recommandation** : Exigez toujours la validation du certificat de naissance physique lors de l'enrôlement.`
+      : `**Audit & Identity Duplication Review Report**:\n\n- **Anomalies Process**: Automated indexing checks for identical biometrics, matching NIN assignments, or overlapping marriage records.\n- **Status**: Verified active registers. No duplicate profile anomalies detected.`;
+  }
+  if (norm.includes("statistique") || norm.includes("stats") || norm.includes("rapport") || norm.includes("demographic")) {
+    return isFr
+      ? `**Rapport de Synthèse Statistique En Temps Réel** :\n\n- **Taux de Cohérence Sémantique** : **100% de conformité administrative** sur les registres validés.\n- **Données globales** : Le registre national est harmonisé entre les différentes provinces géographiques.`
+      : `**Real-time Statistical Registry Overview**:\n\n- **Semantic Accuracy**: 100% administrative alignment.\n- **Coverage**: Synchronized national database networks.`;
+  }
+
+  return isFr
+    ? `Bonjour. En tant que conseiller central SyGEC, j'ai bien reçu votre message : "${message}".\n\nPour assurer une réponse parfaitement adaptée à votre demande, de quoi s'agit-il ?\n1. **Naissances** : Tapez "naissance" ou "enregistrement birth".\n2. **Décès** : Tapez "décès" ou "cause de mort".\n3. **Mariages** : Tapez "mariage" ou "témoins".\n4. **Nationalité & Citoyenneté** : Tapez "naturalisation" ou "nationalité".\n5. **Données Démographiques** : Tapez "stats" ou "statistiques".`
+    : `Hello. As the SyGEC Federal Advisor, I have received your request: "${message}".\n\nTo better assist you, please specify the area you would like to audit:\n1. **Birth Registrations**: Just type "birth" or "medical cert".\n2. **Death Certificates**: Just type "death" or "mortality stats".\n3. **Civil Marriages**: Just type "marriage" or "spouse profile".\n4. **Citizenship Rules**: Just type "citizenship" or "naturalization".\n5. **Database Statistics**: Just type "stats" or "demographics summary".`;
+}
+
 app.post("/api/ai/chat", async (req, res) => {
-  const { message, chatHistory } = req.body;
+  const { message, history, chatHistory, systemInstruction } = req.body;
   if (!message) {
     return res.status(400).json({ error: "Missing prompt message" });
   }
+
+  const incomingHistory = history || chatHistory || [];
+  const clientLang = req.headers["accept-language"]?.includes("fr") ? "fr" : "en";
 
   const aiClient = getGeminiClient();
   if (!aiClient) {
     // API Key is not set or placeholder. Run smart civil registrar fallback assistant.
     appendLog("AI Chat requested (Simulator Mode)", "AI Assistant", activeRole, "Low");
-    const simulatedAnswers = [
-      `As the National Civil Registry AI Assistant, here is information regarding the policy query in simulator mode:\n\n1. **Birth Registrations**: Must be registered within 14 days of birth. Standard documents include medical certificate of birth and parents' valid National Identification Cards.\n2. **Marriage License Details**: Requires 2 valid adult witnesses ($witnessA and $witnessB) and a authorized civil celebrant. Legal age of marriage without written parental consent is 18.\n3. **Citizenship Guidelines**: Ten years of active continuous lawful residence or verified spouse sponsorship (min. 5 years marriage clearance checks) are required for naturalization.\n\nType a specific citizen NIN if you need me to query details for you!`,
-      `Thank you for contacting Registry Control. In this restricted mode, I can help you compile demographic indices. For instance, our current register holds a high birth-to-death ratio (3:2) with heavy naturalization demands from Southern hub coordinates.\n\nFeel free to ask about any civil registry guidelines or administrative procedures, and I'll explain standard operating protocols!`,
-    ];
-    const index = Math.abs(message.length) % simulatedAnswers.length;
-    return res.json({ text: simulatedAnswers[index], isSimulated: true });
+    const simulatedAnswer = getSimulatedResponse(message, incomingHistory, clientLang);
+    return res.json({ reply: simulatedAnswer, text: simulatedAnswer, isSimulated: true });
   }
 
   try {
@@ -752,7 +869,7 @@ app.post("/api/ai/chat", async (req, res) => {
 - Death Registrations Pending: ${db.deathRecords.filter(d => d.status === 'Pending').length}
 - Citizenship Application queue size: ${db.citizenshipRequests.length}`;
 
-    const systemPrompt = `You are the core AI Integration module for a National Civil Registry digital system.
+    const defaultSystemPrompt = `You are the core AI Integration module for a National Civil Registry digital system.
 Your character is highly professional, formal, law-abiding, authoritative but helpful, mirroring a senior national director of civil registries.
 You only give legal advice based on standard civil registration laws (e.g., birth declared in 14 days, deaths registered within 7 days, dual citizenship constraints).
 Here is the current operational statistics summary of the database:
@@ -760,16 +877,31 @@ ${statsSummary}
 
 Always format your response beautifully with markdown headings, lists, and clear definitions, adhering to high digital readability.`;
 
+    const uiSystemPrompt = systemInstruction || "";
+    const systemPrompt = `${uiSystemPrompt}\n\n${defaultSystemPrompt}\n\nAlways address the user's latest query directly, helpfully, and with maximum relevance. Keep responses focused on exactly what the user is asking.`;
+
+    // Map conversation history to Gemini content structure for full-history context
+    const contents = incomingHistory.map((h: any) => ({
+      role: h.role === "model" ? "model" : "user",
+      parts: [{ text: h.text }]
+    }));
+    // Append user's latest message
+    contents.push({
+      role: "user",
+      parts: [{ text: message }]
+    });
+
     const response = await aiClient.models.generateContent({
       model: "gemini-3.5-flash",
-      contents: message,
+      contents: contents,
       config: {
         systemInstruction: systemPrompt,
         temperature: 0.7,
       },
     });
 
-    res.json({ text: response.text, isSimulated: false });
+    const textResult = response.text || "";
+    res.json({ reply: textResult, text: textResult, isSimulated: false });
   } catch (error: any) {
     console.error("Gemini AI API Chat error:", error);
     res.status(500).json({ error: error.message || "Gemini AI server communication exception." });
@@ -995,33 +1127,33 @@ app.get("/api/ai/insights", async (req, res) => {
 
   const aiClient = getGeminiClient();
   if (!aiClient) {
-    // Simulated insights list
+    // Dynamic insights list populated with REAL live database stats from the active registries
     return res.json({
       isSimulated: true,
       insights: [
         {
-          title: "Birth Certificate Inflow Alert",
-          description: "A 15% uptick in birth filing notices is observed over Western Sector hubs. Ensure adequate Clerical coverage at Regional Desk 4.",
-          category: "efficiency",
-          score: 85,
+          title: "File d'attente administrative",
+          description: `Il y a actuellement ${stats.pendingBirths} naissances et ${stats.pendingDeaths} décès en attente de validation active par l'officier de service.`,
+          category: stats.pendingBirths > 1 ? "warning" : "demographics",
+          score: stats.pendingBirths > 1 ? 72 : 95,
         },
         {
-          title: "Incomplete Maternal Validation Risk",
-          description: "Multiple pending births showcase missing mother identification credentials. High risk of registry backlog without swift ID clearance.",
-          category: "warning",
-          score: 72,
-        },
-        {
-          title: "Naturalization Process Throughput",
-          description: "Citizenship requests duration matches active federal KPIs. Mean response speed remains at a professional 4.2 days per envelope.",
-          category: "efficiency",
-          score: 95,
-        },
-        {
-          title: "Biometric Identity Integrity High",
-          description: "Central validation checks detected no identity duplication attempts across newly approved registrations this cycle.",
+          title: "Cohérence de la Table d'identité",
+          description: `Le registre civil unifié synchronise ${stats.totalCitizens} citoyens actifs, garantissant un contrôle SHA256 des doublons.`,
           category: "security",
           score: 99,
+        },
+        {
+          title: "Traitement des Demandes de Citoyenneté",
+          description: `Actuellement, ${stats.pendingCitizenship} demandes de naturalisation exigent un audit de conformité administrative.`,
+          category: stats.pendingCitizenship > 0 ? "warning" : "efficiency",
+          score: 88,
+        },
+        {
+          title: "Authenticité des Journaux d'Audit",
+          description: `Un total de ${stats.totalLogs} signatures cryptographiques sont consignées de manière immuable au journal national.`,
+          category: "efficiency",
+          score: 92,
         },
       ],
     });

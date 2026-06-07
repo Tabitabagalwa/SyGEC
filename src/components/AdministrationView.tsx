@@ -22,7 +22,7 @@ import {
   Phone
 } from "lucide-react";
 import { ActivityLog } from "../types";
-import { db } from "../firebase";
+import { db, handleFirestoreError, OperationType } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
 import { Language, translations } from "../lib/translation";
 
@@ -131,7 +131,11 @@ export default function AdministrationView({
         preAuthorized: true
       };
 
-      await setDoc(doc(db, "users", provUid), profilePayload);
+      try {
+        await setDoc(doc(db, "users", provUid), profilePayload);
+      } catch (fErr) {
+        handleFirestoreError(fErr, OperationType.WRITE, `users/${provUid}`);
+      }
 
       setProvSuccess(lang === "fr" 
         ? `L'officier d'état civil "${provName}" a été pré-autorisé avec le rôle : ${provRole}!` 
