@@ -56,9 +56,8 @@ export default function Sidebar({
 }: SidebarProps) {
   const t = translations[lang || "fr"];
 
-  // On mobile view, force-disable collapsed display to render full text labels beautifully
-  const isMobileView = mobileMenuOpen === true;
-  const isCollapsedNow = collapsed && !isMobileView;
+  // On large screens, the sidebar is always stable and expanded (never collapsed) - it only changes on mobile
+  const isCollapsedNow = false;
 
   const menuItems = [
     { id: "dashboard", label: t.nav_dashboard, icon: LayoutDashboard },
@@ -115,27 +114,21 @@ export default function Sidebar({
             )}
           </div>
     
-          {/* Collapse toggle on desktop & Close button on mobile */}
-          <button
-            id="sidebar-toggle-btn"
-            onClick={() => {
-              if (mobileMenuOpen && setMobileMenuOpen) {
-                setMobileMenuOpen(false);
-              } else {
-                setCollapsed(!collapsed);
-              }
-            }}
-            className="p-1 px-1.5 rounded-md hover:bg-slate-800/80 text-slate-300 border border-transparent hover:border-slate-700/50 transition-all cursor-pointer"
-            title={mobileMenuOpen ? "Fermer le menu" : (collapsed ? "Expand sidebar" : "Collapse sidebar")}
-          >
-            {mobileMenuOpen ? (
-              <X className="w-5 h-5 text-slate-400 hover:text-white md:hidden" />
-            ) : (
-              <span className="hidden md:block">
-                {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-              </span>
-            )}
-          </button>
+          {/* Close button on mobile. Stable on desktop (no collapse button). */}
+          {mobileMenuOpen && (
+            <button
+              id="sidebar-toggle-btn"
+              onClick={() => {
+                if (setMobileMenuOpen) {
+                  setMobileMenuOpen(false);
+                }
+              }}
+              className="p-1 px-[6px] rounded-md hover:bg-slate-800/80 text-secondary border border-transparent hover:border-slate-700/50 transition-all cursor-pointer md:hidden"
+              title="Fermer le menu"
+            >
+              <X className="w-5 h-5 text-slate-400 hover:text-white" />
+            </button>
+          )}
         </div>
     
         {/* Navigation List */}
