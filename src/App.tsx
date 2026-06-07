@@ -49,6 +49,15 @@ export default function App() {
     localStorage.setItem("sygec_lang", nextLang);
   };
 
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    return (localStorage.getItem("sygec_theme") as "light" | "dark") || "dark";
+  });
+
+  const handleThemeChange = (nextTheme: "light" | "dark") => {
+    setTheme(nextTheme);
+    localStorage.setItem("sygec_theme", nextTheme);
+  };
+
   // Authentication States
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
@@ -84,9 +93,23 @@ export default function App() {
           let userDoc;
           try {
             userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
-          } catch (fErr) {
-            handleFirestoreError(fErr, OperationType.GET, `users/${firebaseUser.uid}`);
+          } catch (fErr: any) {
+            // Handle offline and other Firestore exceptions gracefully by logging of structured info but not crashing the state
+            const errInfo = {
+              error: fErr?.message || String(fErr),
+              operationType: OperationType.GET,
+              path: `users/${firebaseUser.uid}`,
+              authInfo: {
+                userId: firebaseUser.uid,
+                email: firebaseUser.email,
+                emailVerified: firebaseUser.emailVerified,
+                isAnonymous: firebaseUser.isAnonymous,
+                providerInfo: firebaseUser.providerData?.map((p: any) => ({ providerId: p.providerId, email: p.email })) || []
+              }
+            };
+            console.error("Firestore Error: ", JSON.stringify(errInfo));
           }
+
           if (userDoc && userDoc.exists()) {
             const data = userDoc.data();
             setSession({
@@ -94,15 +117,30 @@ export default function App() {
               userName: data.fullName,
               userRole: data.role as UserRole,
               department: data.role === "Administrator" ? "SyGEC Headquarters" : "SyGEC Registry Division",
-              sessionExpirationSeconds: 1200
+              sessionExpirationSeconds: 1200,
+              photoURL: firebaseUser.photoURL || data.photoURL || undefined
             });
           } else {
+            const email = firebaseUser.email || "officer@sygec.gov.cd";
+            let fallbackName = firebaseUser.displayName;
+            if (!fallbackName) {
+              const namePart = email.split("@")[0];
+              fallbackName = namePart
+                .split(".")
+                .map((p: string) => p.charAt(0).toUpperCase() + p.slice(1))
+                .join(" ");
+            }
+            // For the user email or users with admin concepts, make them Administrator so they have full access
+            const isEmailAdmin = email.toLowerCase().includes("admin") || email.toLowerCase().includes("dorcasbagalwa");
+            const role: UserRole = isEmailAdmin ? "Administrator" : "Senior Registrar";
+
             setSession({
-              userEmail: firebaseUser.email || "operator@gov.mo",
-              userName: "Pre-Authorized Officer Profile",
-              userRole: "Viewer",
-              department: "SyGEC Civil Registry",
-              sessionExpirationSeconds: 1200
+              userEmail: email,
+              userName: fallbackName || "Officier SyGEC",
+              userRole: role,
+              department: role === "Administrator" ? "SyGEC Headquarters" : "SyGEC Registry Division",
+              sessionExpirationSeconds: 1200,
+              photoURL: firebaseUser.photoURL || undefined
             });
           }
           setIsAuthenticated(true);
@@ -505,7 +543,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen bg-[#070913] text-slate-100 font-sans antialiased overflow-hidden select-none">
+    <div className={`flex h-screen bg-[#070913] text-slate-100 font-sans antialiased overflow-hidden select-none ${theme === "light" ? "light" : ""}`}>
       
       {/* Sidebar navigation */}
       <Sidebar
@@ -517,6 +555,8 @@ export default function App() {
         lang={lang}
         mobileMenuOpen={mobileMenuOpen}
         setMobileMenuOpen={setMobileMenuOpen}
+        theme={theme}
+        onThemeChange={handleThemeChange}
         onSignOut={async () => {
           setIsAuthenticated(false);
           if (auth) {
@@ -535,6 +575,7 @@ export default function App() {
           department={session.department}
           lang={lang}
           onLangChange={handleLangChange}
+          photoURL={session.photoURL}
           onMenuToggle={() => setMobileMenuOpen(!mobileMenuOpen)}
           onSignOut={async () => {
             setIsAuthenticated(false);

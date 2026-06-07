@@ -13,6 +13,7 @@ export interface UserSession {
   department: string;
   sessionTimeoutMinutes?: number;
   sessionExpirationSeconds?: number;
+  photoURL?: string;
 }
 
 export interface Citizen {

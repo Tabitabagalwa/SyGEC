@@ -6,3 +6,145 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-display: "Outfit", sans-serif;
 }
+
+/* LIGHT THEME FOR SYSTEM OVERRIDES */
+.light {
+  background-color: #f8fafc !important; /* light slate background */
+  color: #1e293b !important;
+}
+
+/* Light background translations */
+.light .bg-\[\#070913\] {
+  background-color: #f1f5f9 !important;
+}
+.light .bg-\[\#07090F\] {
+  background-color: #e2e8f0 !important;
+}
+.light .bg-\[\#03060E\] {
+  background-color: #f8fafc !important;
+}
+.light .bg-\[\#0B0D15\]\/98,
+.light .bg-\[\#0b0d15\],
+.light .bg-\[\#0B0D15\]\/80 {
+  background-color: #ffffff !important;
+}
+.light .bg-\[\#11131E\] {
+  background-color: #f1f5f9 !important;
+}
+.light .bg-slate-950\/40,
+.light .bg-[#05060B] {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+.light .bg-gradient-to-r.from-orange-600.to-amber-500 {
+  background-image: linear-gradient(to right, #ea580c, #f59e0b) !important;
+}
+
+/* Light text translations */
+.light .text-slate-100 {
+  color: #0f172a !important;
+}
+.light .text-slate-200 {
+  color: #1e293b !important;
+}
+.light .text-slate-300 {
+  color: #334155 !important;
+}
+.light .text-slate-400 {
+  color: #475569 !important;
+}
+.light .text-slate-500 {
+  color: #64748b !important;
+}
+.light .text-white {
+  color: #0f172a !important;
+}
+
+/* Light border translations */
+.light .border-slate-800,
+.light .border-slate-800\/80,
+.light .border-slate-800\/60,
+.light .border-slate-800\/40,
+.light .border-slate-850,
+.light .border-slate-900,
+.light .border-\[\#1F293D\]\/30,
+.light .border-orange-500\/30 {
+  border-color: #cbd5e1 !important;
+}
+
+/* Inputs, Select & interactive states */
+.light input, .light select, .light textarea {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+.light input::placeholder, .light textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Keep AI component / Sidebar specific text legible */
+.light .bg-orange-500\/10.text-orange-400 {
+  background-color: #ffeedc !important;
+  color: #c2410c !important;
+}
+.light .text-amber-500, .light .text-amber-400, .light .text-orange-500 {
+  color: #c2410c !important;
+}
+.light .bg-amber-500\/10.text-amber-400 {
+  background-color: #fef3c7 !important;
+  color: #b45309 !important;
+}
+.light .bg-orange-600 {
+  background-color: #ea580c !important;
+  color: #ffffff !important;
+}
+.light .hover\:bg-rose-950\/15:hover {
+  background-color: #fee2e2 !important;
+}
+.light .text-rose-400 {
+  color: #be123c !important;
+}
+.light .text-rose-500 {
+  color: #e11d48 !important;
+}
+.light .text-[#38BDF8] {
+  color: #0284c7 !important;
+}
+.light .bg-\[\#38BDF8\]\/10 {
+  background-color: #e0f2fe !important;
+}
+.light .bg-emerald-500\/10 {
+  background-color: #ecfdf5 !important;
+}
+.light .text-emerald-400 {
+  color: #047857 !important;
+}
+.light .bg-rose-500\/10 {
+  background-color: #fff1f2 !important;
+}
+.light .text-rose-400 {
+  color: #be123c !important;
+}
+.light .bg-orange-500\/10 {
+  background-color: #fff7ed !important;
+  color: #ea580c !important;
+}
+.light .text-orange-400 {
+  color: #ea580c !important;
+}
+.light .bg-[#05060B]/50 {
+  background-color: rgba(255, 255, 255, 0.7) !important;
+}
+.light .bg-slate-900\/40 {
+  background-color: #f8fafc !important;
+  color: #475569 !important;
+}
+.light .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+/* Modals & popup dialogs */
+.light .bg-gradient-to-b.from-\[\#14182b\].to-\[\#0a0c16\] {
+  background-image: linear-gradient(to bottom, #ffffff, #f1f5f9) !important;
+  border-color: #cbd5e1 !important;
+}

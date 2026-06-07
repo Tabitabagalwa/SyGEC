@@ -20,7 +20,9 @@ import {
   Building,
   Fingerprint,
   X,
-  LogOut
+  LogOut,
+  Sun,
+  Moon
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { translations, Language } from "../lib/translation";
@@ -41,6 +43,8 @@ interface SidebarProps {
   mobileMenuOpen?: boolean;
   setMobileMenuOpen?: (open: boolean) => void;
   onSignOut?: () => void;
+  theme?: "light" | "dark";
+  onThemeChange?: (theme: "light" | "dark") => void;
 }
 
 export default function Sidebar({
@@ -52,7 +56,9 @@ export default function Sidebar({
   lang,
   mobileMenuOpen,
   setMobileMenuOpen,
-  onSignOut
+  onSignOut,
+  theme = "dark",
+  onThemeChange
 }: SidebarProps) {
   const t = translations[lang || "fr"];
 
@@ -89,7 +95,7 @@ export default function Sidebar({
         className={`bg-[#0B0D15]/98 text-slate-300 transition-all duration-300 flex flex-col border-r border-slate-800/80 backdrop-blur-md select-none 
           fixed md:relative inset-y-0 left-0 z-50 md:z-auto h-screen md:h-auto flex-shrink-0
           ${isCollapsedNow ? "md:w-20" : "w-64"} 
-          ${mobileMenuOpen ? "translate-x-0 w-64" : "-translate-x-full md:translate-x-0"}`}
+          ${mobileMenuOpen ? "translate-x-0 w-64 flex" : "-translate-x-full md:translate-x-0 hidden md:flex"}`}
       >
         {/* Sidebar Header */}
         <div id="sidebar-header" className="p-4 flex items-center justify-between border-b border-slate-800/60 h-16">
@@ -200,6 +206,45 @@ export default function Sidebar({
             );
           })}
         </nav>
+
+        {/* Theme Customization Toggle control */}
+        <div id="sidebar-theme-panel" className="px-3 py-2.5 border-t border-slate-800/40">
+          <div className="flex flex-col gap-1.5 px-2">
+            {!isCollapsedNow && (
+              <span className="text-[9px] uppercase tracking-widest text-slate-500 font-mono font-bold block mb-0.5">
+                {lang === "fr" ? "Personnalisation" : "Appearance"}
+              </span>
+            )}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                id="theme-toggle-light-btn"
+                onClick={() => onThemeChange && onThemeChange("light")}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold font-sans cursor-pointer transition-all border ${
+                  theme === "light"
+                    ? "bg-orange-500/15 text-orange-400 border-orange-500/30 font-bold"
+                    : "bg-slate-900/40 text-slate-500 hover:text-slate-300 border-transparent hover:bg-slate-900/60"
+                }`}
+                title={lang === "fr" ? "Mode Clair" : "Light Mode"}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                {!isCollapsedNow && <span>{lang === "fr" ? "Clair" : "Light"}</span>}
+              </button>
+              <button
+                id="theme-toggle-dark-btn"
+                onClick={() => onThemeChange && onThemeChange("dark")}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold font-sans cursor-pointer transition-all border ${
+                  theme === "dark"
+                    ? "bg-orange-500/15 text-orange-400 border-orange-500/30 font-bold"
+                    : "bg-slate-900/40 text-slate-500 hover:text-slate-300 border-transparent hover:bg-slate-900/60"
+                }`}
+                title={lang === "fr" ? "Mode Sombre" : "Dark Mode"}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                {!isCollapsedNow && <span>{lang === "fr" ? "Sombre" : "Dark"}</span>}
+              </button>
+            </div>
+          </div>
+        </div>
 
         {/* Support for explicit sign out / disconnect action */}
         {onSignOut && (

@@ -56,10 +56,9 @@ export default function DashboardView({
   const t = translations[lang || "fr"];
 
   // Dynamically calculate actual registrations per month for CY-2026
-  // Start with a small baseline representing real historical records of the region (so the charts look organic and robust initially)
-  const birthsByMonth = [8, 14, 11, 16, 21, 19];
-  const deathsByMonth = [4, 3, 6, 5, 4, 3];
-  const marriagesByMonth = [3, 5, 4, 6, 5, 4];
+  const birthsByMonth = [0, 0, 0, 0, 0, 0];
+  const deathsByMonth = [0, 0, 0, 0, 0, 0];
+  const marriagesByMonth = [0, 0, 0, 0, 0, 0];
 
   // Increment month counts dynamically for each active record registered in 2026
   births.forEach((b) => {

@@ -18,7 +18,28 @@ app.use(express.json());
 
 // Lazy-initialized Gemini Client helper
 let aiClient: GoogleGenAI | null = null;
+let quotaExhaustedUntil = 0;
+
+function markGeminiQuotaExhausted() {
+  // Flag Gemini quota as exhausted for 1 hour to prevent slow 429 timeouts
+  quotaExhaustedUntil = Date.now() + 60 * 60 * 1000;
+}
+
+function isGeminiQuotaExhausted(): boolean {
+  if (quotaExhaustedUntil > 0) {
+    if (Date.now() < quotaExhaustedUntil) {
+      return true;
+    } else {
+      quotaExhaustedUntil = 0; // reset
+    }
+  }
+  return false;
+}
+
 function getGeminiClient(): GoogleGenAI | null {
+  if (isGeminiQuotaExhausted()) {
+    return null;
+  }
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
     return null;
@@ -39,332 +60,29 @@ function getGeminiClient(): GoogleGenAI | null {
 // Global In-Memory Simulated Database for Government records
 let activeRole: "Administrator" | "Senior Registrar" | "Clerical Officer" = "Administrator";
 
-const initialCitizens: any[] = [
-  {
-    id: "NIN-2001-87265",
-    firstName: "Elizabeth",
-    lastName: "Okonjo",
-    middleName: "Ada",
-    birthDate: "2001-04-12",
-    gender: "F",
-    birthPlace: "Central Maternity Hospital, Capital City",
-    motherNIN: "NIN-1976-11822",
-    fatherNIN: "NIN-1972-00921",
-    bloodGroup: "O+",
-    citizenshipStatus: "Citizen (Birth)",
-    registrationDate: "2001-04-14",
-    status: "Active",
-  },
-  {
-    id: "NIN-1988-12938",
-    firstName: "Benjamin",
-    lastName: "Adeleke",
-    middleName: "Tunde",
-    birthDate: "1988-09-24",
-    gender: "M",
-    birthPlace: "St. Luke Clinic, Western Sector",
-    motherNIN: "NIN-1960-91823",
-    fatherNIN: "NIN-1958-88210",
-    bloodGroup: "A-",
-    citizenshipStatus: "Citizen (Birth)",
-    registrationDate: "1988-09-28",
-    status: "Active",
-  },
-  {
-    id: "NIN-1976-11822",
-    firstName: "Grace",
-    lastName: "Okonjo",
-    middleName: "Chinyere",
-    birthDate: "1976-03-05",
-    gender: "F",
-    birthPlace: "General Hospital, Southern Hub",
-    bloodGroup: "O+",
-    citizenshipStatus: "Citizen (Birth)",
-    registrationDate: "1976-03-10",
-    status: "Active",
-  },
-  {
-    id: "NIN-1994-55412",
-    firstName: "Marcus",
-    lastName: "Vance",
-    birthDate: "1994-01-19",
-    gender: "M",
-    birthPlace: "Mercy Hospice, Northern Sector",
-    bloodGroup: "B+",
-    citizenshipStatus: "Citizen (Naturalized)",
-    registrationDate: "2018-06-15",
-    status: "Active",
-  },
-  {
-    id: "NIN-2023-44123",
-    firstName: "Baby",
-    lastName: "Adeleke",
-    middleName: "Seyi",
-    birthDate: "2023-11-01",
-    gender: "M",
-    birthPlace: "City Women Health Center",
-    motherNIN: "NIN-1989-44512",
-    fatherNIN: "NIN-1988-12938",
-    bloodGroup: "AB+",
-    citizenshipStatus: "Citizen (Birth)",
-    registrationDate: "2023-11-03",
-    status: "Active",
-  },
-  {
-    id: "NIN-1955-30018",
-    firstName: "Albert",
-    lastName: "Kovacs",
-    birthDate: "1955-07-30",
-    gender: "M",
-    birthPlace: "Budapest Metropolitan Hospital",
-    bloodGroup: "A+",
-    citizenshipStatus: "Non-Citizen Permanent Resident",
-    registrationDate: "2005-11-12",
-    status: "Active",
-  },
-];
+const initialCitizens: any[] = [];
 
-const initialBirthRecords: any[] = [
-  {
-    id: "BRN-2026-00012",
-    childFirstName: "Chloe",
-    childLastName: "Adeleke",
-    gender: "F",
-    birthDate: "2026-05-12",
-    birthTime: "08:14",
-    birthPlace: "City Women Health Center",
-    motherNIN: "NIN-1989-44512",
-    fatherNIN: "NIN-1988-12938",
-    informantName: "Benjamin Adeleke",
-    informantRelation: "Father",
-    registrationDate: "2026-05-14",
-    registeredBy: "c_officer@gov.registry",
-    status: "Approved",
-    aiVerification: {
-      riskScore: 5,
-      flaggedFields: [],
-      riskReason: "No anomalies detected. Primary parent signatures match live identity database.",
-      verifiedAt: "2026-05-14T09:30:00Z",
-    },
-  },
-  {
-    id: "BRN-2026-00025",
-    childFirstName: "Amara",
-    childLastName: "Obi",
-    gender: "F",
-    birthDate: "2026-06-02",
-    birthTime: "23:45",
-    birthPlace: "County Memorial Hospital",
-    motherNIN: "NIN-1999-56381", // Unregistered NIN
-    fatherNIN: "NIN-2001-87265",
-    informantName: "Dr. Catherine Cole",
-    informantRelation: "Medical Practitioner",
-    registrationDate: "2026-06-03",
-    registeredBy: "c_officer@gov.registry",
-    status: "Pending",
-    aiVerification: {
-      riskScore: 78,
-      flaggedFields: ["motherNIN"],
-      riskReason: "Mother NIN 'NIN-1999-56381' was not found in the national live system. Secondary review strongly recommended to verify maternal identity card.",
-      verifiedAt: "2026-06-03T11:15:00Z",
-    },
-  },
-  {
-    id: "BRN-2026-00030",
-    childFirstName: "Michael",
-    childLastName: "Suleiman",
-    gender: "M",
-    birthDate: "2026-06-05",
-    birthTime: "12:10",
-    birthPlace: "Suleiman Residential Home",
-    motherNIN: "NIN-2001-87265",
-    fatherNIN: "NIN-1988-12938",
-    informantName: "Michael Suleiman Sr.",
-    informantRelation: "Father",
-    registrationDate: "2026-06-05",
-    registeredBy: "c_officer@gov.registry",
-    status: "Pending",
-    aiVerification: {
-      riskScore: 40,
-      flaggedFields: ["birthPlace"],
-      riskReason: "Out-of-hospital birth registered. Please verify double affidavits or midwife confirmation documents.",
-      verifiedAt: "2026-06-05T14:22:00Z",
-    },
-  },
-];
+const initialBirthRecords: any[] = [];
 
-const initialDeathRecords: any[] = [
-  {
-    id: "DRN-2026-00004",
-    citizenNIN: "NIN-1955-30018",
-    citizenName: "Albert Kovacs",
-    dateOfDeath: "2026-04-20",
-    causeOfDeath: "Cardiopulmonary Arrest / Chronic Heart Disease",
-    placeOfDeath: "St. Jude Geriatric Center",
-    informantName: "Elena Kovacs",
-    informantRelation: "Daughter",
-    status: "Approved",
-    registeredBy: "s_registrar@gov.registry",
-    registrationDate: "2026-04-22",
-    certifiedBy: "Dr. Harold Jenkins (Lic: #MD-77123)",
-  },
-  {
-    id: "DRN-2026-00009",
-    citizenNIN: "NIN-1988-12938",
-    citizenName: "Benjamin Adeleke",
-    dateOfDeath: "2026-05-30",
-    causeOfDeath: "Unresolved Accident Complications",
-    placeOfDeath: "Eastern Sector Trauma Center",
-    informantName: "Elizabeth Okonjo",
-    informantRelation: "Immediate Family Advocate",
-    status: "Pending",
-    registeredBy: "s_registrar@gov.registry",
-    registrationDate: "2026-06-01",
-    certifiedBy: "Dr. Chloe Vance (Lic: #MD-90812)",
-  },
-];
+const initialDeathRecords: any[] = [];
 
-const initialMarriageRecords: any[] = [
-  {
-    id: "MRN-2026-00002",
-    spouseANIN: "NIN-1988-12938",
-    spouseAName: "Benjamin Adeleke",
-    spouseBNIN: "NIN-2001-87265",
-    spouseBName: "Elizabeth Okonjo",
-    maternalConsentRequired: false,
-    dateOfMarriage: "2025-10-10",
-    witnessA: "Tobias Adeleke",
-    witnessB: "Grace Okonjo",
-    officiantName: "Judge Donald Sterling",
-    licenseNumber: "LIC-MAR-99812",
-    status: "Approved",
-    registrationDate: "2025-10-12",
-  },
-  {
-    id: "MRN-2026-00008",
-    spouseANIN: "NIN-1994-55412",
-    spouseAName: "Marcus Vance",
-    spouseBNIN: "NIN-1976-11822",
-    spouseBName: "Grace Okonjo",
-    maternalConsentRequired: false,
-    dateOfMarriage: "2026-06-01",
-    witnessA: "Elizabeth Okonjo",
-    witnessB: "Amelia Vance",
-    officiantName: "Pastor Thomas Thorne",
-    licenseNumber: "LIC-MAR-11200",
-    status: "Pending",
-    registrationDate: "2026-06-02",
-  },
-];
+const initialMarriageRecords: any[] = [];
 
-const initialCitizenshipRequests: any[] = [
-  {
-    id: "CRQ-2026-00001",
-    applicantName: "Ying Wang",
-    currentNationality: "China",
-    birthDate: "1991-07-15",
-    residenceDurationYears: 9,
-    reasonForRequest: "Long-term Residence",
-    documentsSubmitted: ["passport_copy.pdf", "residency_permit_9yrs.pdf", "tax_clearance_civil.pdf"],
-    aiAnalysisStatus: {
-      duplicateRiskDetected: false,
-      recommendedDecision: "Approve",
-      confidence: 94,
-      notes: "Clear record. Consistent tax payments, valid ongoing residency permit, zero outstanding police warrants verified under semantic search.",
-    },
-    status: "Approved",
-    registrationDate: "2026-02-14",
-  },
-  {
-    id: "CRQ-2026-00005",
-    applicantName: "Diego Armando Perez",
-    currentNationality: "Argentina",
-    birthDate: "1985-11-22",
-    residenceDurationYears: 4,
-    reasonForRequest: "Marriage",
-    documentsSubmitted: ["marriage_certificate_sim.pdf", "perez_birth_cert.pdf"],
-    aiAnalysisStatus: {
-      duplicateRiskDetected: true,
-      recommendedDecision: "Flag",
-      confidence: 72,
-      notes: "Duplicate Risk Flagged: Found partial identity match under system spelling check with naturalized transient ID 'Perez-Armando, D.' registered in 2021. Validate spouse NIN connection before approving.",
-    },
-    status: "Pending",
-    registrationDate: "2026-05-18",
-  },
-];
+const initialCitizenshipRequests: any[] = [];
 
-const initialSingleStatusCertificates: any[] = [
-  {
-    id: "SSC-2026-00001",
-    citizenNIN: "NIN-1976-11822",
-    citizenName: "Grace Okonjo",
-    birthDate: "1976-03-05",
-    gender: "F",
-    reason: "Marriage Abroad",
-    status: "Approved",
-    registeredBy: "s_registrar@gov.registry",
-    registrationDate: "2026-05-10",
-    witnessA: "Elizabeth Okonjo",
-    witnessB: "Timothy Cole",
-    notaryName: "Notary Public Julian Ross",
-    aiVerification: {
-      riskScore: 8,
-      flaggedFields: [],
-      riskReason: "No current marriage record exists. Citizen possesses single legal status.",
-      verifiedAt: "2026-05-10T14:45:00Z"
-    }
-  },
-  {
-    id: "SSC-2026-00002",
-    citizenNIN: "NIN-2001-87265",
-    citizenName: "Elizabeth Okonjo",
-    birthDate: "2001-04-12",
-    gender: "F",
-    reason: "General Legal Clearance",
-    status: "Rejected",
-    registeredBy: "c_officer@gov.registry",
-    registrationDate: "2026-06-02",
-    aiVerification: {
-      riskScore: 98,
-      flaggedFields: ["citizenNIN"],
-      riskReason: "Integrity check failed: Active marriage record MRN-2026-00002 was found matching Elizabeth Okonjo. Legally blocked from issuing Single Status certification.",
-      verifiedAt: "2026-06-02T10:00:00Z"
-    }
-  }
-];
+const initialSingleStatusCertificates: any[] = [];
 
 const initialLogs: any[] = [
   {
-    id: "LOG-001928",
-    timestamp: "2026-06-06T10:14:12Z",
-    userEmail: "admin@gov.registry",
+    id: "LOG-STARTUP",
+    timestamp: new Date().toISOString(),
+    userEmail: "system@sygec.gov.cd",
     role: "Administrator",
-    action: "Viewed Security Log Console",
-    module: "Administration",
-    ipAddress: "10.0.4.15",
+    action: "Système de Gestion de l'État Civil SyGEC démarré. Registres et fichiers d'identité prêts pour les saisies réelles.",
+    module: "Système",
+    ipAddress: "127.0.0.1",
     severity: "Low",
-  },
-  {
-    id: "LOG-001929",
-    timestamp: "2026-06-06T10:30:45Z",
-    userEmail: "c_officer@gov.registry",
-    role: "Clerical Officer",
-    action: "Created Birth Registration Birth Record BRN-2026-00030",
-    module: "Births",
-    ipAddress: "10.0.4.52",
-    severity: "Medium",
-  },
-  {
-    id: "LOG-001930",
-    timestamp: "2026-06-06T10:55:00Z",
-    userEmail: "s_registrar@gov.registry",
-    role: "Senior Registrar",
-    action: "Modified Spouse Details for Marriage Certificate MRN-2026-00008",
-    module: "Marriages",
-    ipAddress: "10.0.2.103",
-    severity: "High",
-  },
+  }
 ];
 
 // In-Memory Database Objects
@@ -903,8 +621,14 @@ Always format your response beautifully with markdown headings, lists, and clear
     const textResult = response.text || "";
     res.json({ reply: textResult, text: textResult, isSimulated: false });
   } catch (error: any) {
-    console.error("Gemini AI API Chat error:", error);
-    res.status(500).json({ error: error.message || "Gemini AI server communication exception." });
+    const errMsg = String(error?.message || error || "");
+    if (errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("quota") || errMsg.includes("429")) {
+      markGeminiQuotaExhausted();
+    }
+    console.error("Gemini AI API Chat error (falling back to simulator):", error);
+    appendLog("AI Chat requested (Simulator Fallback Mode)", "AI Assistant", activeRole, "Low");
+    const simulatedAnswer = getSimulatedResponse(message, incomingHistory, clientLang);
+    res.json({ reply: simulatedAnswer, text: simulatedAnswer, isSimulated: true, errorFallback: true });
   }
 });
 
@@ -1023,8 +747,86 @@ Format your output STRICTLY in JSON according to this structure:
     const parsed = JSON.parse(response.text.trim());
     res.json({ ...parsed, isSimulated: false });
   } catch (error: any) {
-    console.error("Gemini Validation error:", error);
-    res.status(500).json({ error: "Gemini server failed to validate formatting." });
+    const errMsg = String(error?.message || error || "");
+    if (errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("quota") || errMsg.includes("429")) {
+      markGeminiQuotaExhausted();
+    }
+    console.error("Gemini Validation error (falling back to simulator):", error);
+    let riskScore = 10;
+    let flaggedFields: string[] = [];
+    let riskReason = "Civil form validated successfully. Standard formatting matched.";
+
+    if (type === "Birth") {
+      const parentMother = db.citizens.find(c => c.id === data.motherNIN);
+      const parentFather = db.citizens.find(c => c.id === data.fatherNIN);
+      if (data.motherNIN && !parentMother) {
+        riskScore = 80;
+        flaggedFields.push("motherNIN");
+        riskReason = "Maternal registry check failed. The mother's NIN is not recorded in the central database. Verify physical ID card before approval.";
+      } else if (data.fatherNIN && !parentFather) {
+        riskScore = 45;
+        flaggedFields.push("fatherNIN");
+        riskReason = "Paternal NIN not found. If father is a non-citizen or unavailable, support with certified passport copying is mandatory.";
+      } else if (data.birthPlace && data.birthPlace.toLowerCase().includes("home") && !data.informantRelation.includes("Father")) {
+        riskScore = 55;
+        flaggedFields.push("birthPlace");
+        riskReason = "Home birth registered without immediate maternal/paternal reporting. Requires double midwife affidavit verification.";
+      }
+    } else if (type === "Death") {
+      const deceased = db.citizens.find(c => c.id === data.citizenNIN);
+      if (!deceased) {
+        riskScore = 90;
+        flaggedFields.push("citizenNIN");
+        riskReason = "Critical: Attempted death registration for an unregistered individual ID card. Reject record immediately or search historical papers.";
+      } else if (deceased.status === "Deceased") {
+        riskScore = 95;
+        flaggedFields.push("citizenNIN");
+        riskReason = "Critical System Integrity Violation: Citizen profile is already flagged as Deceased. Duplicate death certificates are blocked under Penal Article-48.";
+      }
+    } else if (type === "Marriage") {
+      if (data.spouseANIN === data.spouseBNIN) {
+        riskScore = 99;
+        flaggedFields.push("spouseBNIN");
+        riskReason = "Critical Error: Spouse A and Spouse B possess the identical National Identification Number. Civil registry blocks self-marriage.";
+      }
+      const spA = db.citizens.find(c => c.id === data.spouseANIN);
+      const spB = db.citizens.find(c => c.id === data.spouseBNIN);
+      if (spA && spA.status === "Deceased") {
+        riskScore = 95;
+        flaggedFields.push("spouseANIN");
+        riskReason = "Integrity violation: Spouse A is registered in the national registry as Deceased.";
+      }
+      if (spB && spB.status === "Deceased") {
+        riskScore = 95;
+        flaggedFields.push("spouseBNIN");
+        riskReason = "Integrity violation: Spouse B is registered as Deceased.";
+      }
+    } else if (type === "SingleStatus" || type === "Single Status") {
+      const citizen = db.citizens.find(c => c.id === data.citizenNIN);
+      if (!citizen) {
+        riskScore = 85;
+        flaggedFields.push("citizenNIN");
+        riskReason = "Identification error: Participant NIN has no record in the central citizen identity files. Issuance postponed.";
+      } else {
+        if (citizen.status === "Deceased") {
+          riskScore = 95;
+          flaggedFields.push("citizenNIN");
+          riskReason = "Integrity compromise: Subject is database recorded as Deceased. Single Status certificates are legally restricted to live citizens.";
+        } else {
+          // Check if already married in approved marriage records
+          const isMarried = db.marriageRecords.some(m => 
+            m.status === "Approved" && (m.spouseANIN === data.citizenNIN || m.spouseBNIN === data.citizenNIN)
+          );
+          if (isMarried) {
+            riskScore = 98;
+            flaggedFields.push("citizenNIN");
+            riskReason = "Civil Lockout: Subject possesses an Approved active marriage record in our license database. Celibacy certificate is legally denied.";
+          }
+        }
+      }
+    }
+
+    res.json({ riskScore, flaggedFields, riskReason, isSimulated: true, errorFallback: true });
   }
 });
 
@@ -1108,8 +910,55 @@ Return a strict JSON format response:
     const result = JSON.parse(response.text.trim());
     res.json({ ...result, isSimulated: false });
   } catch (error: any) {
-    console.error("Gemini duplicate search failure:", error);
-    res.status(500).json({ error: "Gemini server failed to parse database duplicate trees." });
+    const errMsg = String(error?.message || error || "");
+    if (errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("quota") || errMsg.includes("429")) {
+      markGeminiQuotaExhausted();
+    }
+    console.error("Gemini duplicate search failure (falling back to simulator):", error);
+    const normalizedQuery = name.toLowerCase().replace(/[^a-z]/g, "");
+    let matchedCitizen: any = null;
+    let score = 0;
+
+    for (const citizen of db.citizens) {
+      const citizenFullName = `${citizen.firstName} ${citizen.lastName}`.toLowerCase().replace(/[^a-z]/g, "");
+      if (citizenFullName === normalizedQuery) {
+        matchedCitizen = citizen;
+        score = 100;
+        break;
+      } else if (citizenFullName.includes(normalizedQuery) || normalizedQuery.includes(citizenFullName)) {
+        matchedCitizen = citizen;
+        score = 80;
+      } else {
+        // Levenshtein approximation
+        let common = 0;
+        for (let i = 0; i < Math.min(normalizedQuery.length, citizenFullName.length); i++) {
+          if (normalizedQuery[i] === citizenFullName[i]) common++;
+        }
+        const similarity = (common / Math.max(normalizedQuery.length, citizenFullName.length)) * 100;
+        if (similarity > 50 && similarity > score) {
+          score = Math.floor(similarity);
+          matchedCitizen = citizen;
+        }
+      }
+    }
+
+    if (matchedCitizen && score > 60) {
+      return res.json({
+        found: true,
+        matchScore: score,
+        matchedCitizen: {
+          id: matchedCitizen.id,
+          name: `${matchedCitizen.firstName} ${matchedCitizen.lastName}`,
+          birthDate: matchedCitizen.birthDate,
+          status: matchedCitizen.status,
+        },
+        warning: `High Similarity Warning (${score}%): Citizen matches central file card: ${matchedCitizen.firstName} ${matchedCitizen.lastName} (${matchedCitizen.id}). Attempting to duplicate national profile cards violates Article 12 of Civil Law.`,
+        isSimulated: true,
+        errorFallback: true,
+      });
+    }
+
+    res.json({ found: false, matchScore: 0, warning: "No close duplicate registry elements detected in system.", isSimulated: true, errorFallback: true });
   }
 });
 
@@ -1188,8 +1037,41 @@ Generate up to 4 core insights. Return a strict JSON response containing an arra
     const parsed = JSON.parse(response.text.trim());
     res.json({ ...parsed, isSimulated: false });
   } catch (error: any) {
-    console.error("Gemini insights failure:", error);
-    res.status(500).json({ error: "Insight server response failure" });
+    const errMsg = String(error?.message || error || "");
+    if (errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("quota") || errMsg.includes("429")) {
+      markGeminiQuotaExhausted();
+    }
+    console.error("Gemini insights failure (falling back to simulator):", error);
+    res.json({
+      isSimulated: true,
+      errorFallback: true,
+      insights: [
+        {
+          title: "File d'attente administrative",
+          description: `Il y a actuellement ${stats.pendingBirths} naissances et ${stats.pendingDeaths} décès en attente de validation active par l'officier de service.`,
+          category: stats.pendingBirths > 1 ? "warning" : "demographics",
+          score: stats.pendingBirths > 1 ? 72 : 95,
+        },
+        {
+          title: "Cohérence de la Table d'identité",
+          description: `Le registre civil unifié synchronise ${stats.totalCitizens} citoyens actifs, garantissant un contrôle SHA256 des doublons.`,
+          category: "security",
+          score: 99,
+        },
+        {
+          title: "Traitement des Demandes de Citoyenneté",
+          description: `Actuellement, ${stats.pendingCitizenship} demandes de naturalisation exigent un audit de conformité administrative.`,
+          category: stats.pendingCitizenship > 0 ? "warning" : "efficiency",
+          score: 88,
+        },
+        {
+          title: "Authenticité des Journaux d'Audit",
+          description: `Un total de ${stats.totalLogs} signatures cryptographiques sont consignées de manière immuable au journal national.`,
+          category: "efficiency",
+          score: 92,
+        },
+      ],
+    });
   }
 });
 

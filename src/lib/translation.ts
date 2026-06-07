@@ -56,6 +56,9 @@ export const translations = {
     nav_assistant: "Conseiller Synthétique IA",
     nav_admin: "Administration Système",
     nav_guest: "Profil Invité",
+    theme_light: "Mode Clair",
+    theme_dark: "Mode Sombre",
+    theme_label: "Changer de Thème",
 
     // Dashboard
     dash_welcome: "Bienvenue sur le canevas SyGEC",
@@ -257,6 +260,9 @@ export const translations = {
     nav_assistant: "AI Synthetic Advisor",
     nav_admin: "System Console",
     nav_guest: "Guest Profile",
+    theme_light: "Light Mode",
+    theme_dark: "Dark Mode",
+    theme_label: "Change Theme",
 
     // Dashboard
     dash_welcome: "Welcome to SyGEC framework",
